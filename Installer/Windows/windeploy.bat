@@ -5,10 +5,11 @@ rem
 rem Stages: Installer\Windows\packages\com.googleaiviewer.app\data\
 rem
 rem Environment overrides:
-rem   QT_DIR                   Qt kit prefix, default C:\Qt\<QT_VERSION>\msvc2022_64
-rem                            (QT_VERSION from qt-versions.env; local dev).
-rem                            CI sets QT_DIR from QT_ROOT_DIR (Windows pin).
-rem                            If QT_DIR is unset, QT_ROOT_DIR is used, then file-version fallbacks.
+rem   QT_DIR                   Qt kit prefix override.
+rem                            Normally derived from QT_ROOT in qt-local.env
+rem                            (version from qt-versions.env). CI sets QT_DIR
+rem                            from QT_ROOT_DIR. If neither is available,
+rem                            %USERPROFILE%\Qt, then D:/C: fallbacks are used.
 rem   GOOGLEAIVIEWER_VERSION   override version, default parsed from CMakeLists
 rem   GOOGLEAIVIEWER_SKIP_BUILD=1  skip cmake build, stage an existing exe
 rem   GOOGLEAIVIEWER_EXE       explicit exe to stage in skip mode
@@ -55,10 +56,15 @@ if defined _QT_VER_ENV set "QT_VERSION=!_QT_VER_ENV!"
 if defined _QT_WINCI_ENV set "QT_VERSION_WINDOWS_CI=!_QT_WINCI_ENV!"
 set "_QT_VER_ENV=" & set "_QT_WINCI_ENV="
 
-rem --- Qt location: QT_DIR wins, else QT_ROOT_DIR (jurplel/install-qt-action), else local defaults
+rem --- Qt location: QT_DIR wins, else QT_ROOT_DIR (CI), QTDIR, then local defaults
 if not defined QT_DIR (
     if defined QT_ROOT_DIR set "QT_DIR=!QT_ROOT_DIR!"
 )
+if not defined QT_DIR (
+    if defined QTDIR set "QT_DIR=!QTDIR!"
+)
+call "%SCRIPT_DIR%..\..\qt-config.cmd"
+if not defined QT_DIR if defined USERPROFILE set "QT_DIR=!USERPROFILE!\Qt\!QT_VERSION!\msvc2022_64"
 if not defined QT_DIR set "QT_DIR=C:\Qt\!QT_VERSION!\msvc2022_64"
 if not exist "!QT_DIR!\bin\windeployqt6.exe" (
     if not exist "!QT_DIR!\bin\windeployqt.exe" (
@@ -68,7 +74,7 @@ if not exist "!QT_DIR!\bin\windeployqt6.exe" (
 if not exist "!QT_DIR!\bin\windeployqt6.exe" (
     if not exist "!QT_DIR!\bin\windeployqt.exe" (
         echo ERROR: no windeployqt found under "!QT_DIR!\bin"
-        echo HINT: set QT_DIR or QT_ROOT_DIR to your Qt kit, for example C:\Qt\!QT_VERSION!\msvc2022_64
+        echo HINT: set QT_DIR, QT_ROOT_DIR or QTDIR to your Qt kit, for example !USERPROFILE!\Qt\!QT_VERSION!\msvc2022_64
         echo HINT: CI example: QT_DIR^=D:\a\Google-AI-Studio-Viewer\Qt\!QT_VERSION_WINDOWS_CI!\msvc2022_64
         exit /b 1
     )
@@ -209,6 +215,10 @@ rem ============================================================================
 rem Try well-known local kit locations when the configured QT_DIR has no windeployqt.
 rem QT_ROOT_DIR (CI) was already mapped above; this only covers local defaults.
 for %%Q in (
+    "!USERPROFILE!\Qt\!QT_VERSION!\msvc2022_64"
+    "!USERPROFILE!\Qt\!QT_VERSION_WINDOWS_CI!\msvc2022_64"
+    "D:\Qt\!QT_VERSION!\msvc2022_64"
+    "D:\Qt\!QT_VERSION_WINDOWS_CI!\msvc2022_64"
     "C:\Qt\!QT_VERSION!\msvc2022_64"
     "C:\Qt\!QT_VERSION_WINDOWS_CI!\msvc2022_64"
 ) do (
@@ -221,23 +231,6 @@ for %%Q in (
         set "QT_DIR=%%~Q"
         echo Using Qt fallback: !QT_DIR!
         goto :eof
-    )
-)
-if defined USERPROFILE (
-    for %%Q in (
-        "!USERPROFILE!\Qt\!QT_VERSION!\msvc2022_64"
-        "!USERPROFILE!\Qt\!QT_VERSION_WINDOWS_CI!\msvc2022_64"
-    ) do (
-        if exist "%%~Q\bin\windeployqt6.exe" (
-            set "QT_DIR=%%~Q"
-            echo Using Qt fallback: !QT_DIR!
-            goto :eof
-        )
-        if exist "%%~Q\bin\windeployqt.exe" (
-            set "QT_DIR=%%~Q"
-            echo Using Qt fallback: !QT_DIR!
-            goto :eof
-        )
     )
 )
 goto :eof

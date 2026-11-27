@@ -66,8 +66,9 @@ Rules:
    skipped gracefully when absent.
 
 `make-installer.bat` pattern: resolve `binarycreator.exe` (explicit
-`IFW_BIN` file-or-dir → sibling `Tools/QtInstallerFramework` of `QT_DIR`
-→ `C:\Qt\...` → `where`), prefer 4.11 else numerically newest 4.x;
+`IFW_BIN` file-or-dir → sibling `Tools/QtInstallerFramework` of `QT_DIR`,
+which comes from `QT_ROOT` in `qt-local.env` → `%USERPROFILE%\Qt\...` →
+`D:\Qt\...` → `C:\Qt\...` → `where`), prefer 4.11 else numerically newest 4.x;
 `--offline-only` to `MarkdownEditor-<version>-offline.exe`.
 
 ## 3. macOS / Linux deploy (script patterns)

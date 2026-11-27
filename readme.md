@@ -65,11 +65,32 @@ The build workflow is identical across all platforms:
     git clone https://github.com/mjselan/Google-AI-Studio-Viewer.git
     cd Google-AI-Studio-Viewer
 
-    # 2. Configure with CMake (specify your Qt6 directory if not in PATH)
+    # 2. Configure with CMake (Qt path comes from qt-local.env, see below)
     cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
 
     # 3. Build the project
     cmake --build build --config Release
+
+### Local Qt Path
+
+Copy `qt-local.env.example` to `qt-local.env` and set `QT_ROOT` to your Qt
+version directory (the directory containing the compiler kit subfolders):
+
+```ini
+# Windows
+QT_ROOT=D:/Qt/6.11.1
+# Linux
+# QT_ROOT=/home/you/Qt/6.11.1
+# macOS
+# QT_ROOT=/Users/you/Qt/6.11.1
+```
+
+All build and deploy scripts on Windows, Linux, and macOS read this file and
+append the platform kit directory (`msvc2022_64`, `gcc_64`, or `macos`) as
+needed. With no config, the scripts use the Qt Online Installer defaults:
+`%USERPROFILE%\Qt\<version>` on Windows and `$HOME/Qt/<version>` on
+Linux/macOS (plus `/opt/Qt` and Homebrew prefixes). `QT_DIR` / `QTDIR`
+environment variables override the config for a single command.
 
 ### Platform Configuration Notes
 
@@ -80,7 +101,11 @@ The build workflow is identical across all platforms:
   The build generates a self-contained `.app` bundle.
 * **Windows (Visual Studio / Qt Creator):** Ensure you point `CMAKE_PREFIX_PATH` to your compiler kit, for example:
 
-        cmake -B build -S . -DCMAKE_PREFIX_PATH=C:/Qt/6.7.0/msvc2022_64
+        cmake -B build -S . -DCMAKE_PREFIX_PATH=D:/Qt/6.11.1/msvc2022_64
+
+  The Qt Creator presets use the Visual Studio generator, so Qt Creator does not
+  need a `vcvarsall.bat` shell. The command-line `build.cmd` path continues to
+  use Ninja and initializes the MSVC environment itself.
 
 ---
 

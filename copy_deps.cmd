@@ -1,7 +1,12 @@
 @echo off
 setlocal
+rem Qt kit prefix comes from QT_DIR / QTDIR / QT_ROOT_DIR, then qt-local.env.
 set "EXE_ARG=C:\Github\Google-AI-Studio-Viewer\out\build\release\GoogleAIViewer.exe"
-set QT_DIR=C:\Qt\6.11.1\msvc2022_64
+call "%~dp0qt-config.cmd"
+if not defined QT_DIR if defined QT_ROOT_DIR set "QT_DIR=%QT_ROOT_DIR%"
+if not defined QT_DIR if defined QTDIR set "QT_DIR=%QTDIR%"
+if not defined QT_DIR if defined USERPROFILE set "QT_DIR=%USERPROFILE%\Qt\6.11.1\msvc2022_64"
+if not defined QT_DIR set "QT_DIR=C:\Qt\6.11.1\msvc2022_64"
 set BUILD_DIR=%~dp0out\build
 set WINDEPLOYQT=%QT_DIR%\bin\windeployqt6.exe
 

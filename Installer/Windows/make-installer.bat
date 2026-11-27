@@ -6,9 +6,11 @@ rem Produces: Installer\Windows\GoogleAIViewer-<version>-offline.exe
 rem Run windeploy.bat first to stage the payload.
 rem
 rem Environment overrides:
-rem   QT_DIR                   Qt kit prefix, default C:\Qt\<QT_VERSION>\msvc2022_64
-rem                            (QT_VERSION from qt-versions.env; local dev).
-rem                            CI sets QT_DIR from QT_ROOT_DIR (Windows version pin).
+rem   QT_DIR                   Qt kit prefix override.
+rem                            Normally derived from QT_ROOT in qt-local.env
+rem                            (version from qt-versions.env). CI sets QT_DIR
+rem                            from QT_ROOT_DIR. Falls back to
+rem                            %USERPROFILE%\Qt, then D:/C:.
 rem   GOOGLEAIVIEWER_VERSION   override version, default parsed from CMakeLists
 rem   IFW_BIN                  explicit binarycreator.exe path or its bin dir
 rem ============================================================================
@@ -46,6 +48,11 @@ set "_QT_VER_ENV=" & set "_QT_WINCI_ENV="
 if not defined QT_DIR (
     if defined QT_ROOT_DIR set "QT_DIR=!QT_ROOT_DIR!"
 )
+if not defined QT_DIR (
+    if defined QTDIR set "QT_DIR=!QTDIR!"
+)
+call "%SCRIPT_DIR%..\..\qt-config.cmd"
+if not defined QT_DIR if defined USERPROFILE set "QT_DIR=!USERPROFILE!\Qt\!QT_VERSION!\msvc2022_64"
 if not defined QT_DIR set "QT_DIR=C:\Qt\!QT_VERSION!\msvc2022_64"
 
 if not exist "!DATA_DIR!\GoogleAIViewer.exe" (
@@ -112,6 +119,8 @@ if defined BINARYCREATOR goto :eof
 if defined USERPROFILE (
     if exist "!USERPROFILE!\Qt\Tools\QtInstallerFramework" call :CheckIfwBin "!USERPROFILE!\Qt\Tools\QtInstallerFramework"
 )
+if defined BINARYCREATOR goto :eof
+if exist "D:\Qt\Tools\QtInstallerFramework" call :CheckIfwBin "D:\Qt\Tools\QtInstallerFramework"
 if defined BINARYCREATOR goto :eof
 if exist "C:\Qt\Tools\QtInstallerFramework" call :CheckIfwBin "C:\Qt\Tools\QtInstallerFramework"
 if defined BINARYCREATOR goto :eof
