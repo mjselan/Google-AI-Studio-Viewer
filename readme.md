@@ -1,6 +1,6 @@
-﻿# Google AI Studio Viewer
+# Google AI Studio Viewer
 
-![Markdown Editor](Screenshot.png)
+![Google AI Studio Viewer](Screenshot.png)
 
 A native, high-performance desktop application (Qt6 / C++20) for browsing, searching, and organizing your [Google AI Studio](https://aistudio.google.com/) conversation history.
 
