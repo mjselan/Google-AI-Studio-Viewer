@@ -25,6 +25,11 @@ public:
     const Conversation &conversationAt(int index) const;
     QList<Conversation> allConversations() const;
 
+    // Suppress intermediate list rebuilds while applying a batch of changes,
+    // then refresh once. Keeps startup/sync diffs cheap for large libraries.
+    void beginBatch();
+    void endBatch();
+
     void sortBy(SortMode mode);
     void selectByFileId(const QString &fileId);
     void removeConversation(const QString &fileId);
@@ -44,5 +49,6 @@ private:
     QList<DriveFile> m_fileList;
     QSet<QString> m_filterFileIds;
     bool m_hasFilter = false;
+    bool m_batchMode = false;
     SortMode m_sortMode = NewestFirst;
 };

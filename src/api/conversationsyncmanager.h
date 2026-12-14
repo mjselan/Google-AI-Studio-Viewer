@@ -33,7 +33,7 @@ signals:
     void syncProgress(int completed, int total, const QString &currentFileName);
     void conversationSynced(const Conversation &conv);
     void conversationInvalid(const QString &fileId);
-    void syncFinished(int downloadedCount, int upToDateCount);
+    void syncFinished(int downloadedCount, int upToDateCount, int failedCount);
     void tokenNeedsRefresh();
     void syncError(const QString &error);
 
@@ -58,6 +58,8 @@ private:
     QQueue<DownloadTask> m_queue;
     int m_totalTasks = 0;
     int m_completedTasks = 0;
+    int m_upToDateCount = 0;
+    int m_failedCount = 0;
     int m_activeRequests = 0;
     bool m_syncing = false;
     bool m_pausedForToken = false;

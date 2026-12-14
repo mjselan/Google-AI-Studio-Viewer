@@ -48,12 +48,15 @@ void ConversationSyncManager::startSync(const QList<DriveFile> &driveFiles)
     QList<DriveFile> filesToFetch;
     int upToDateCount = 0;
 
+    // One query for every cached timestamp, instead of one per file.
+    const QHash<QString, QDateTime> cachedTimes = m_cache->getAllModifiedTimes();
+
     for (const auto &df : driveFiles)
     {
         remoteFileIds.insert(df.fileId);
 
         // Check if cached file exists and has matching modifiedTime
-        QDateTime cachedTime = m_cache->getModifiedTime(df.fileId);
+        const QDateTime cachedTime = cachedTimes.value(df.fileId);
         if (cachedTime.isValid() && cachedTime.toSecsSinceEpoch() == df.modifiedTime.toSecsSinceEpoch())
         {
             upToDateCount++;
@@ -64,21 +67,29 @@ void ConversationSyncManager::startSync(const QList<DriveFile> &driveFiles)
         }
     }
 
-    // Prune local cache entries for files deleted/trashed in Google Drive
-    QSet<QString> cachedIds = m_cache->getAllCachedFileIds();
-    for (const QString &cachedId : cachedIds)
+    // Prune local cache entries for files deleted/trashed in Google Drive.
+    // Never let a single empty listing wipe the cache: the app now polls
+    // continuously, and a transient empty response must not destroy the only
+    // local copy of the user's history.
+    if (!driveFiles.isEmpty())
     {
-        if (!remoteFileIds.contains(cachedId))
+        QSet<QString> cachedIds = m_cache->getAllCachedFileIds();
+        for (const QString &cachedId : cachedIds)
         {
-            //Logger::instance().info("Pruning deleted conversation from cache: " + cachedId);
-            m_cache->deleteConversation(cachedId);
+            if (!remoteFileIds.contains(cachedId))
+            {
+                //Logger::instance().info("Pruning deleted conversation from cache: " + cachedId);
+                m_cache->deleteConversation(cachedId);
+            }
         }
     }
 
     if (filesToFetch.isEmpty())
     {
         m_syncing = false;
-        emit syncFinished(0, upToDateCount);
+        m_upToDateCount = upToDateCount;
+        m_failedCount = 0;
+        emit syncFinished(0, upToDateCount, 0);
         return;
     }
 
@@ -89,6 +100,8 @@ void ConversationSyncManager::startSync(const QList<DriveFile> &driveFiles)
 
     m_totalTasks = m_queue.size();
     m_completedTasks = 0;
+    m_upToDateCount = upToDateCount;
+    m_failedCount = 0;
 
     emit syncStarted(m_totalTasks);
     m_pacingTimer->start();
@@ -105,7 +118,8 @@ void ConversationSyncManager::processNextQueueItem()
         {
             m_pacingTimer->stop();
             m_syncing = false;
-            emit syncFinished(m_completedTasks, m_totalTasks - m_completedTasks);
+            emit syncFinished(m_totalTasks - m_upToDateCount - m_failedCount,
+                              m_upToDateCount, m_failedCount);
         }
         return;
     }
@@ -174,6 +188,7 @@ void ConversationSyncManager::handleReply(QNetworkReply *reply, DownloadTask tas
     {
         //Logger::instance().error(QString("Failed to sync file '%1': %2")
                                      //.arg(task.file.fileName, reply->errorString()));
+        m_failedCount++;
         m_completedTasks++;
         emit syncProgress(m_completedTasks, m_totalTasks, task.file.fileName);
         return;

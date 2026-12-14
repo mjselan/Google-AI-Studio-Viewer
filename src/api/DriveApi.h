@@ -66,10 +66,17 @@ private:
 
     void sendGet(const QString &url, std::function<void(const QJsonObject &)> callback);
     void handleReply(QNetworkReply *reply, std::function<void(const QJsonObject &)> callback);
+    void listConversationsPage(const QString &folderId, const QString &pageToken,
+                               int page, int generation);
 
     QNetworkAccessManager *m_net;
     QString m_token;
     QString m_folderId;
     QList<PendingRequest> m_pendingRequests;
     bool m_refreshInProgress = false;
+
+    // Paginated listing state. A generation counter discards replies from a
+    // listing that was superseded by a newer one (e.g. timer + manual refresh).
+    QList<DriveFile> m_pendingListFiles;
+    int m_listGeneration = 0;
 };

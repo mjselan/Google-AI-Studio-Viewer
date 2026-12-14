@@ -5,6 +5,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QAbstractItemView>
+#include <QScrollBar>
 #include <algorithm>
 
 ConversationListPane::ConversationListPane(QWidget *parent)
@@ -70,6 +71,20 @@ void ConversationListPane::setFileList(const QList<DriveFile> &files)
         stub.lastModified = f.modifiedTime;
         m_conversations.append(stub);
     }
+    if (!m_batchMode)
+        refreshList();
+}
+
+void ConversationListPane::beginBatch()
+{
+    m_batchMode = true;
+}
+
+void ConversationListPane::endBatch()
+{
+    if (!m_batchMode)
+        return;
+    m_batchMode = false;
     refreshList();
 }
 
@@ -94,21 +109,24 @@ void ConversationListPane::addConversation(const Conversation &conv)
 
     // If we are in search mode and this is a new parent found via attachment,
     // it will be shown only if it's added to m_filterFileIds via setFilterFileIds
-    refreshList();
+    if (!m_batchMode)
+        refreshList();
 }
 
 void ConversationListPane::setFilterFileIds(const QSet<QString> &matchingFileIds)
 {
     m_filterFileIds = matchingFileIds;
     m_hasFilter = true;
-    refreshList();
+    if (!m_batchMode)
+        refreshList();
 }
 
 void ConversationListPane::clearFilter()
 {
     m_filterFileIds.clear();
     m_hasFilter = false;
-    refreshList();
+    if (!m_batchMode)
+        refreshList();
 }
 
 void ConversationListPane::clear()
@@ -139,11 +157,21 @@ QList<Conversation> ConversationListPane::allConversations() const
 
 void ConversationListPane::refreshList()
 {
+    // Auto-sync rebuilds this list in place; keep the user's selection and
+    // scroll position so refresh is not visually disruptive. Capture these
+    // before sorting so row -> conversation mapping is still the old one.
+    QString selectedFileId;
+    const int previousRow = m_list->currentRow();
+    if (previousRow >= 0 && previousRow < m_rowToConv.size())
+        selectedFileId = m_conversations[m_rowToConv[previousRow]].fileId;
+    const int scrollPos = m_list->verticalScrollBar()->value();
+
     applySort();
 
     m_list->blockSignals(true);
     m_list->clear();
     m_rowToConv.clear();
+    int restoreRow = -1;
 
     for (int i = 0; i < m_conversations.size(); ++i)
     {
@@ -156,8 +184,11 @@ void ConversationListPane::refreshList()
             continue;
 
         m_rowToConv.append(i);
+        if (!selectedFileId.isEmpty() && conv.fileId == selectedFileId)
+            restoreRow = m_rowToConv.size() - 1;
         QString title = conv.displayTitle();
-        bool isDownloaded = !conv.model.isEmpty() || !conv.messages.isEmpty();
+        bool isDownloaded = !conv.model.isEmpty() || !conv.messages.isEmpty()
+                            || conv.cachedMessageCount > 0;
 
         QString dateStr;
         if (isDownloaded)
@@ -189,6 +220,10 @@ void ConversationListPane::refreshList()
         m_list->addItem(item);
     }
 
+    if (restoreRow >= 0)
+        m_list->setCurrentRow(restoreRow);
+    m_list->verticalScrollBar()->setValue(scrollPos);
+
     m_list->blockSignals(false);
 }
 
@@ -196,7 +231,15 @@ void ConversationListPane::applySort()
 {
     auto sortTimeMs = [](const Conversation &c) -> qint64
     {
-        QDateTime t = c.messages.isEmpty() ? c.lastModified : c.messages.last().createTime;
+        QDateTime t;
+        if (!c.messages.isEmpty())
+            t = c.messages.last().createTime;
+        else
+        {
+            t = c.lastMessageTime(); // cached value for metadata-only rows
+            if (!t.isValid())
+                t = c.lastModified;
+        }
         return t.isValid() ? t.toMSecsSinceEpoch() : 0;
     };
 
@@ -234,7 +277,8 @@ void ConversationListPane::sortBy(SortMode mode)
 {
     m_sortMode = mode;
     applySort();
-    refreshList();
+    if (!m_batchMode)
+        refreshList();
 }
 
 void ConversationListPane::selectByFileId(const QString &fileId)
@@ -260,7 +304,8 @@ void ConversationListPane::removeConversation(const QString &fileId)
     for (int i = 0; i < m_conversations.size(); ++i) {
         if (m_conversations[i].fileId == fileId) {
             m_conversations.removeAt(i);
-            refreshList();
+            if (!m_batchMode)
+                refreshList();
             break;
         }
     }

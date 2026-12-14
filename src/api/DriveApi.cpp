@@ -116,6 +116,8 @@ void DriveApi::resetState()
 {
     m_refreshInProgress = false;
     m_pendingRequests.clear();
+    ++m_listGeneration;      // discard any listing still in flight
+    m_pendingListFiles.clear();
 }
 
 void DriveApi::findParentConversation(const QString &attachmentFileId)
@@ -179,24 +181,60 @@ void DriveApi::findFolder(const QString &folderName)
 
 void DriveApi::listConversations(const QString &folderId)
 {
+    m_folderId = folderId;
+    m_pendingListFiles.clear();
+    ++m_listGeneration;
+    listConversationsPage(folderId, QString(), 0, m_listGeneration);
+}
+
+void DriveApi::listConversationsPage(const QString &folderId, const QString &pageToken,
+                                     int page, int generation)
+{
+    if (generation != m_listGeneration)
+        return;
+
+    static constexpr int MAX_PAGES = 50;          // 50 x 1000 files hard stop
+    static constexpr int MAX_LISTED_FILES = 50000;
+
     QUrlQuery query;
     query.addQueryItem("q", QString("'%1' in parents and trashed=false").arg(escapeQueryValue(folderId)));
-    query.addQueryItem("fields", "files(id,name,modifiedTime,mimeType,fileExtension)");
+    query.addQueryItem("fields", "nextPageToken,files(id,name,modifiedTime,mimeType,fileExtension)");
     query.addQueryItem("orderBy", "modifiedTime desc");
     query.addQueryItem("pageSize", "1000");
+    if (!pageToken.isEmpty())
+        query.addQueryItem("pageToken", pageToken);
 
     QUrl url("https://www.googleapis.com/drive/v3/files");
     url.setQuery(query);
-    sendGet(url.toString(), [this](const QJsonObject &response)
+
+    sendGet(url.toString(), [this, folderId, page, generation](const QJsonObject &response)
             {
-                QList<DriveFile> files;
+                if (generation != m_listGeneration)
+                    return;
+
                 for (const auto &f : response["files"].toArray())
                 {
                     DriveFile df(f.toObject());
                     // ONLY list files that are conversations (JSONs)
                     if (isConversationFile(df.fileName, df.mimeType, df.fileExtension))
-                        files.append(df);
+                        m_pendingListFiles.append(df);
                 }
+
+                const QString next = response["nextPageToken"].toString();
+                if (!next.isEmpty() && page + 1 < MAX_PAGES && m_pendingListFiles.size() < MAX_LISTED_FILES)
+                {
+                    listConversationsPage(folderId, next, page + 1, generation);
+                    return;
+                }
+
+                if (!next.isEmpty())
+                {
+                    qWarning() << "Drive listing truncated at" << m_pendingListFiles.size()
+                               << "files; older conversations were not fetched.";
+                }
+
+                QList<DriveFile> files = m_pendingListFiles;
+                m_pendingListFiles.clear();
                 emit conversationListReady(files);
             });
 }

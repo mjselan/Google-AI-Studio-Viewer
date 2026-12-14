@@ -18,7 +18,7 @@ Runs natively on **Windows, macOS, and Linux**.
 * **Inline Attachments & Code Previews:** Uploaded code snippets, text files, and images are previewed directly in the prompt area.
 * **"Show Attachments" Toggle:** Easily collapse large code files (like project dumps or logs) into a compact badge to keep the conversation view clean.
 * **Model "Thoughts" Inspection:** Toggle chain-of-thought reasoning blocks on/off, rendered with high-contrast styling in both Light and Dark themes.
-* **Rate-Limited Background Sync:** Automatically keeps your local database in sync with Google Drive using request pacing, limited concurrency, and exponential backoff with jitter to stay well within Google API quotas.
+* **Live Background Sync:** Automatically picks up new and updated chats within a minute (configurable, and refreshed when the window regains focus) using request pacing, limited concurrency, and exponential backoff with jitter. Sync status and a manual **Sync now** (F5) are in the File menu.
 * **Hardened OAuth 2.0 (PKCE):**
   * Strictly requests `drive.readonly` scope.
   * Implements RFC 7636 (PKCE with SHA-256) and validates CSRF `state` nonces against an ephemeral loopback callback server (`127.0.0.1`).

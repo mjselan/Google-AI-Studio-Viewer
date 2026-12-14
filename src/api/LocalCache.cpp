@@ -46,23 +46,48 @@ void LocalCache::init()
         return;
     }
 
+    // Metadata columns for fast startup rendering (rows written before this
+    // migration have NULL here and are backfilled on first load).
+    QStringList columns;
+    {
+        QSqlQuery pragma("PRAGMA table_info(conversations)", m_db);
+        while (pragma.next())
+            columns << pragma.value(1).toString();
+    }
+    const QList<QPair<QString, QString>> newColumns = {
+        {"model", "ALTER TABLE conversations ADD COLUMN model TEXT"},
+        {"message_count", "ALTER TABLE conversations ADD COLUMN message_count INTEGER"},
+        {"last_message_time", "ALTER TABLE conversations ADD COLUMN last_message_time TEXT"}};
+    for (const auto &col : newColumns)
+    {
+        if (!columns.contains(col.first))
+            query.exec(col.second);
+    }
+
     m_initialized = true;
 }
 
 void LocalCache::saveConversation(const QString &fileId, const QString &fileName,
-                                  const QDateTime &modTime, const QJsonObject &data)
+                                  const QDateTime &modTime, const QJsonObject &data,
+                                  const QString &model, int messageCount,
+                                  const QDateTime &lastMessageTime)
 {
     if (!m_initialized)
         return;
 
     QSqlQuery query(m_db);
     query.prepare(
-        "INSERT OR REPLACE INTO conversations (file_id, file_name, modified_time, json_data) "
-        "VALUES (:fid, :fname, :mtime, :jdata)");
+        "INSERT OR REPLACE INTO conversations "
+        "(file_id, file_name, modified_time, json_data, model, message_count, last_message_time) "
+        "VALUES (:fid, :fname, :mtime, :jdata, :model, :mcnt, :lmt)");
     query.bindValue(":fid", fileId);
     query.bindValue(":fname", fileName);
     query.bindValue(":mtime", modTime.isValid() ? modTime.toString(Qt::ISODate) : QString());
     query.bindValue(":jdata", QString(QJsonDocument(data).toJson(QJsonDocument::Compact)));
+    query.bindValue(":model", model);
+    query.bindValue(":mcnt", messageCount >= 0 ? QVariant(messageCount) : QVariant());
+    query.bindValue(":lmt", lastMessageTime.isValid() ? QVariant(lastMessageTime.toString(Qt::ISODate))
+                                                     : QVariant());
 
     if (!query.exec())
     {
@@ -100,6 +125,60 @@ QDateTime LocalCache::getModifiedTime(const QString &fileId)
         return {};
 
     return QDateTime::fromString(query.value(0).toString(), Qt::ISODate);
+}
+
+QHash<QString, QDateTime> LocalCache::getAllModifiedTimes()
+{
+    QHash<QString, QDateTime> times;
+    if (!m_initialized)
+        return times;
+
+    QSqlQuery query("SELECT file_id, modified_time FROM conversations", m_db);
+    while (query.next())
+    {
+        times.insert(query.value(0).toString(),
+                     QDateTime::fromString(query.value(1).toString(), Qt::ISODate));
+    }
+    return times;
+}
+
+CachedConversationInfo LocalCache::getConversationInfo(const QString &fileId)
+{
+    CachedConversationInfo info;
+    if (!m_initialized)
+        return info;
+
+    QSqlQuery query(m_db);
+    query.prepare("SELECT file_id, file_name, modified_time, model, message_count, "
+                  "last_message_time FROM conversations WHERE file_id = :fid");
+    query.bindValue(":fid", fileId);
+    if (!query.exec() || !query.next())
+        return info;
+
+    info.fileId = query.value(0).toString();
+    info.fileName = query.value(1).toString();
+    info.modifiedTime = QDateTime::fromString(query.value(2).toString(), Qt::ISODate);
+    info.model = query.value(3).toString();
+    info.messageCount = query.value(4).isNull() ? -1 : query.value(4).toInt();
+    info.lastMessageTime = QDateTime::fromString(query.value(5).toString(), Qt::ISODate);
+    return info;
+}
+
+void LocalCache::updateConversationMetadata(const QString &fileId, const QString &model,
+                                            int messageCount, const QDateTime &lastMessageTime)
+{
+    if (!m_initialized)
+        return;
+
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE conversations SET model = :model, message_count = :mcnt, "
+                  "last_message_time = :lmt WHERE file_id = :fid");
+    query.bindValue(":model", model);
+    query.bindValue(":mcnt", messageCount);
+    query.bindValue(":lmt", lastMessageTime.isValid() ? QVariant(lastMessageTime.toString(Qt::ISODate))
+                                                      : QVariant());
+    query.bindValue(":fid", fileId);
+    query.exec();
 }
 
 QSet<QString> LocalCache::getAllCachedFileIds()

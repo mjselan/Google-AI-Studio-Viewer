@@ -23,6 +23,13 @@
 #include <QJsonObject>
 #include <QMenu>
 #include <QMenuBar>
+#include <QEvent>
+#include <QSettings>
+#include <QLabel>
+#include <QTime>
+#include <QPair>
+#include <QKeySequence>
+#include <QActionGroup>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -34,7 +41,11 @@ MainWindow::MainWindow(QWidget *parent)
     , m_promptPane(new PromptListPane(this))
     , m_responsePane(new ResponsePane(this))
     , m_searchTimer(new QTimer(this))
+    , m_syncTimer(new QTimer(this))
 {
+    QSettings settings("GoogleAIViewer", "GoogleAIViewer");
+    m_syncIntervalSeconds = qBound(15, settings.value("sync/intervalSeconds", 60).toInt(), 3600);
+
     setupUi();
     setupToolbar();
     setupMenuBar();
@@ -45,6 +56,11 @@ MainWindow::MainWindow(QWidget *parent)
     m_searchTimer->setInterval(400);
     m_syncMgr = new ConversationSyncManager(&m_cache, m_convModel, this);
 
+    // Auto-sync: periodic polling plus a refresh when the window regains focus.
+    // This is how chats saved in AI Studio show up without restarting the app.
+    m_syncTimer->setInterval(m_syncIntervalSeconds * 1000);
+    connect(m_syncTimer, &QTimer::timeout, this, [this]() { requestSync(false); });
+
     connect(m_auth, &AuthManager::authSuccess, this, [this](const QString &message)
             {
                 m_drive->setAccessToken(m_auth->accessToken());
@@ -53,6 +69,8 @@ MainWindow::MainWindow(QWidget *parent)
                 m_signOutAction->setVisible(true);
                 statusBar()->showMessage(message);
                 m_syncMgr->setAccessToken(m_auth->accessToken());
+                if (!m_syncTimer->isActive())
+                    m_syncTimer->start();
             });
 
     connect(m_auth, &AuthManager::authFailed, this, [this](const QString &err)
@@ -110,6 +128,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_drive, &DriveApi::apiError, this, [this](const QString &err)
             {
                 statusBar()->showMessage("API error: " + err);
+                updateSyncStatus("Sync error", err);
             });
 
     connect(m_drive, &DriveApi::tokenNeedsRefresh, this, [this]()
@@ -217,12 +236,18 @@ MainWindow::MainWindow(QWidget *parent)
                                              .arg(completed)
                                              .arg(total)
                                              .arg(fileName));
+                updateSyncStatus(QString("Syncing %1/%2").arg(completed).arg(total),
+                                 fileName);
             });
 
     connect(m_syncMgr, &ConversationSyncManager::conversationSynced, this,
             [this](const Conversation &conv)
             {
                 m_convPane->addConversation(conv);
+
+                // If the open conversation changed on Drive, re-render it
+                if (m_selectedFileId == conv.fileId)
+                    onConversationSelected(indexForFileId());
 
                 // If a search is currently active, check if this incoming conversation matches
                 if (!m_activeSearchTerm.isEmpty())
@@ -259,10 +284,17 @@ MainWindow::MainWindow(QWidget *parent)
             });
 
     connect(m_syncMgr, &ConversationSyncManager::syncFinished, this,
-            [this](int downloaded, int upToDate)
+            [this](int downloaded, int upToDate, int failed)
             {
-                statusBar()->showMessage(QString("Sync complete. %1 updated, %2 up to date.")
-                                             .arg(downloaded).arg(upToDate));
+                QString msg = QString("Sync complete. %1 updated, %2 up to date")
+                                  .arg(downloaded)
+                                  .arg(upToDate);
+                if (failed > 0)
+                    msg += QString(", %1 failed").arg(failed);
+                msg += ".";
+                statusBar()->showMessage(msg);
+                updateSyncStatus(QString("Synced %1").arg(QTime::currentTime().toString("HH:mm")),
+                                 msg);
             });
 
     connect(m_syncMgr, &ConversationSyncManager::tokenNeedsRefresh, this,
@@ -459,12 +491,53 @@ void MainWindow::onSearchInputChanged()
 
 void MainWindow::setupStatusBar()
 {
+    m_syncStatusLabel = new QLabel(this);
+    m_syncStatusLabel->setContentsMargins(0, 0, 8, 0);
+    m_syncStatusLabel->setText("Not synced yet");
+    statusBar()->addPermanentWidget(m_syncStatusLabel);
+
     statusBar()->showMessage("Ready. Sign in to get started.");
 }
 
 void MainWindow::setupMenuBar()
 {
     QMenu *fileMenu = menuBar()->addMenu("&File");
+
+    QAction *syncNow = fileMenu->addAction("Sync now");
+    syncNow->setShortcut(QKeySequence::Refresh);
+    connect(syncNow, &QAction::triggered, this, [this]()
+            {
+                if (!m_auth->isAuthenticated())
+                    statusBar()->showMessage("Sign in to sync conversations.");
+                else if (m_currentFolderId.isEmpty())
+                    m_drive->findFolder("Google AI Studio");
+                else
+                    requestSync(true);
+            });
+
+    QMenu *syncIntervalMenu = fileMenu->addMenu("Auto-sync interval");
+    auto *intervalGroup = new QActionGroup(this);
+    intervalGroup->setExclusive(true);
+    const QList<QPair<int, QString>> intervals = {
+        {30, "Every 30 seconds"},
+        {60, "Every minute"},
+        {300, "Every 5 minutes"},
+        {900, "Every 15 minutes"}};
+    for (const auto &entry : intervals)
+    {
+        QAction *action = syncIntervalMenu->addAction(entry.second);
+        action->setCheckable(true);
+        action->setChecked(entry.first == m_syncIntervalSeconds);
+        intervalGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, seconds = entry.first, label = entry.second]()
+                {
+                    setSyncInterval(seconds);
+                    statusBar()->showMessage(
+                        QString("Auto-sync interval: %1.").arg(label), 3000);
+                });
+    }
+
+    fileMenu->addSeparator();
 
     QAction *deleteLog = fileMenu->addAction("Delete log file");
     connect(deleteLog, &QAction::triggered, this, [this]()
@@ -494,11 +567,14 @@ void MainWindow::switchToGoogleBackend()
     m_convPane->clear();
     m_promptPane->clear();
     m_responsePane->clear();
+    m_initialListLoaded = false;
 
     if (m_auth->isAuthenticated())
     {
         m_drive->setAccessToken(m_auth->accessToken());
         m_drive->findFolder("Google AI Studio");
+        if (!m_syncTimer->isActive())
+            m_syncTimer->start();
     }
     else
     {
@@ -508,6 +584,7 @@ void MainWindow::switchToGoogleBackend()
 
 void MainWindow::switchToCopilotBackend()
 {
+    m_syncTimer->stop();
     m_signInAction->setVisible(false);
     m_signOutAction->setVisible(false);
     m_chatBar->setVisible(true);
@@ -677,6 +754,11 @@ void MainWindow::onSignIn()
 void MainWindow::onSignOut()
 {
     m_syncMgr->cancelSync();
+    m_syncTimer->stop();
+    m_initialListLoaded = false;
+    m_lastSyncRequest = QDateTime();
+    m_currentFolderId.clear();
+    updateSyncStatus("Not synced yet", QString());
     m_drive->resetState(); // Item #4: Reset DriveApi state
     m_auth->signOut();
     m_signInAction->setVisible(true);
@@ -691,6 +773,8 @@ void MainWindow::onFolderFound(const QString &folderId)
 {
     m_currentFolderId = folderId;
     statusBar()->showMessage("Loading conversations...");
+    if (!m_syncTimer->isActive())
+        m_syncTimer->start();
     m_drive->listConversations(folderId);
 }
 
@@ -698,26 +782,72 @@ void MainWindow::onFolderFound(const QString &folderId)
 
 void MainWindow::onConversationsLoaded(const QList<DriveFile> &files)
 {
-    m_conversationFiles = files;
-    m_convPane->clear();
-    m_convPane->setFileList(files);
+    const bool initialLoad = !m_initialListLoaded;
 
-    // 1. Immediately populate UI from SQLite cache for instant startup
+    // Snapshot the previous listing so we can diff instead of rebuilding.
+    QSet<QString> previousIds;
+    for (const auto &f : m_conversationFiles)
+        previousIds.insert(f.fileId);
+
+    QSet<QString> remoteIds;
     for (const auto &f : files)
+        remoteIds.insert(f.fileId);
+
+    m_conversationFiles = files;
+    m_initialListLoaded = true;
+
+    m_convPane->beginBatch();
+
+    if (initialLoad)
     {
-        QDateTime cachedModTime = m_cache.getModifiedTime(f.fileId);
-        if (cachedModTime.isValid() && cachedModTime.toSecsSinceEpoch() == f.modifiedTime.toSecsSinceEpoch())
+        m_convPane->clear();
+        m_convPane->setFileList(files);
+
+        // Immediately populate UI from SQLite cache for instant startup
+        for (const auto &f : files)
+            addCachedConversation(f);
+    }
+    else
+    {
+        // Drop conversations that were deleted or trashed in Drive
+        for (const QString &oldId : previousIds)
         {
-            QJsonObject data = m_cache.loadConversation(f.fileId);
-            if (ConversationModel::isLikelyConversation(data))
+            if (remoteIds.contains(oldId))
+                continue;
+
+            m_convPane->removeConversation(oldId);
+            if (m_matchingFileIds.remove(oldId))
+                m_convPane->setFilterFileIds(m_matchingFileIds);
+
+            if (m_selectedFileId == oldId)
             {
-                Conversation parsed = m_convModel->parseConversation(f.fileId, f.fileName, data);
-                m_convPane->addConversation(parsed);
+                m_selectedFileId.clear();
+                m_promptPane->clear();
+                m_responsePane->clear();
             }
+        }
+
+        // Add stubs for newly saved conversations; the sync manager fills them in
+        for (const auto &f : files)
+        {
+            if (previousIds.contains(f.fileId))
+                continue;
+
+            Conversation stub;
+            stub.fileId = f.fileId;
+            stub.fileName = f.fileName;
+            stub.lastModified = f.modifiedTime;
+            m_convPane->addConversation(stub);
+
+            addCachedConversation(f);
         }
     }
 
-    // 2. Start background sync for new/modified conversations
+    m_convPane->endBatch();
+
+    // Start background sync for new/modified conversations. It also prunes
+    // cache entries for files that no longer exist in Drive.
+    m_lastSyncRequest = QDateTime::currentDateTime();
     m_syncMgr->startSync(files);
 }
 
@@ -729,7 +859,9 @@ void MainWindow::onConversationSelected(int index)
     const auto &conv = m_convPane->conversationAt(index);
     m_selectedFileId = conv.fileId;
 
-    if (conv.model.isEmpty() && conv.messages.isEmpty())
+    // Not-yet-parsed rows: Drive stubs and metadata-only cache entries both
+    // need their full content loaded from SQLite (or downloaded) first.
+    if (conv.metadataLoaded || (conv.model.isEmpty() && conv.messages.isEmpty()))
     {
         QDateTime cachedModTime = m_cache.getModifiedTime(conv.fileId);
         if (cachedModTime.isValid() && cachedModTime.toSecsSinceEpoch() == conv.lastModified.toSecsSinceEpoch())
@@ -743,9 +875,14 @@ void MainWindow::onConversationSelected(int index)
                 m_promptPane->clear();
                 m_responsePane->clear();
 
-                int newIndex = indexForFileId();
-                if (newIndex >= 0)
-                    onConversationSelected(newIndex);
+                // Re-enter only when the parsed content is displayable;
+                // an empty conversation would loop back into this branch.
+                if (!parsed.messages.isEmpty() || !parsed.model.isEmpty())
+                {
+                    int newIndex = indexForFileId();
+                    if (newIndex >= 0)
+                        onConversationSelected(newIndex);
+                }
                 return;
             }
         }
@@ -889,4 +1026,113 @@ void MainWindow::ensureConversationInPane(const QString &fileId)
         Conversation parsed = m_convModel->parseConversation(fileId, fileName, data);
         m_convPane->addConversation(parsed);
     }
+}
+
+void MainWindow::addCachedConversation(const DriveFile &file)
+{
+    const CachedConversationInfo info = m_cache.getConversationInfo(file.fileId);
+    if (info.fileId.isEmpty() || !info.modifiedTime.isValid()
+        || info.modifiedTime.toSecsSinceEpoch() != file.modifiedTime.toSecsSinceEpoch())
+    {
+        return;
+    }
+
+    if (info.hasMetadata())
+    {
+        // Fast path: metadata columns are enough to render this row (title
+        // comes from fileName). Full messages parse lazily on selection.
+        Conversation light;
+        light.fileId = file.fileId;
+        light.fileName = file.fileName;
+        light.lastModified = file.modifiedTime;
+        light.model = info.model;
+        light.cachedMessageCount = info.messageCount;
+        light.cachedLastMessageTime = info.lastMessageTime;
+        light.metadataLoaded = true;
+        m_convPane->addConversation(light);
+        return;
+    }
+
+    // Legacy cache row without metadata: parse once and backfill so the
+    // next startup takes the fast path above.
+    const QJsonObject data = m_cache.loadConversation(file.fileId);
+    if (!ConversationModel::isLikelyConversation(data))
+        return;
+
+    Conversation parsed = m_convModel->parseConversation(file.fileId, file.fileName, data);
+    m_cache.updateConversationMetadata(file.fileId, parsed.model,
+                                       static_cast<int>(parsed.messages.size()),
+                                       parsed.lastMessageTime());
+    m_convPane->addConversation(parsed);
+}
+
+bool MainWindow::event(QEvent *event)
+{
+    switch (event->type())
+    {
+    case QEvent::WindowActivate:
+        // Chats are saved by AI Studio while this window is in the background;
+        // catch up as soon as the user comes back to the app.
+        requestSync(false);
+        break;
+
+    case QEvent::WindowStateChange:
+        if (isMinimized())
+            m_syncTimer->stop();
+        else if (m_auth->isAuthenticated())
+            m_syncTimer->start();
+        break;
+
+    default:
+        break;
+    }
+
+    return QMainWindow::event(event);
+}
+
+void MainWindow::requestSync(bool userInitiated)
+{
+    if (m_backendCombo->currentIndex() != 0) // Google backend only
+        return;
+    if (!m_auth->isAuthenticated())
+        return;
+    if (m_currentFolderId.isEmpty())
+        return;
+    if (m_syncMgr->isSyncing())
+        return;
+
+    const QDateTime now = QDateTime::currentDateTime();
+    // The timer fires on its own cadence; focus events are rate-limited so
+    // alt-tabbing does not turn into a Drive request storm.
+    if (!userInitiated && m_lastSyncRequest.isValid() &&
+        m_lastSyncRequest.secsTo(now) < qMin(15, m_syncIntervalSeconds))
+    {
+        return;
+    }
+
+    m_lastSyncRequest = now;
+    updateSyncStatus("Checking for new chats...");
+    m_drive->listConversations(m_currentFolderId);
+}
+
+void MainWindow::setSyncInterval(int seconds)
+{
+    m_syncIntervalSeconds = qBound(15, seconds, 3600);
+    m_syncTimer->setInterval(m_syncIntervalSeconds * 1000);
+
+    QSettings settings("GoogleAIViewer", "GoogleAIViewer");
+    settings.setValue("sync/intervalSeconds", m_syncIntervalSeconds);
+
+    if (m_auth && m_auth->isAuthenticated() && !isMinimized())
+        m_syncTimer->start();
+}
+
+void MainWindow::updateSyncStatus(const QString &text, const QString &tooltip)
+{
+    if (!m_syncStatusLabel)
+        return;
+
+    m_syncStatusLabel->setText(text);
+    if (!tooltip.isEmpty())
+        m_syncStatusLabel->setToolTip(tooltip);
 }

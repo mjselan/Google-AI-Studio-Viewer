@@ -14,11 +14,13 @@
 #include <QTimer>
 #include <QList>
 #include <QSet>
+#include <QDateTime>
 #include "models/Conversation.h"
 #include "api/LocalCache.h"
 
 
 class ConversationSyncManager;
+class QLabel;
 
 struct DriveFile;
 class AuthManager;
@@ -35,6 +37,9 @@ class MainWindow : public QMainWindow
 public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
+
+protected:
+    bool event(QEvent *event) override;
 
 private slots:
     void onSignIn();
@@ -64,6 +69,12 @@ private:
     void addCopilotMessage(const QString &role, const QString &text);
     int indexForFileId() const;
     void ensureConversationInPane(const QString &fileId);
+    void addCachedConversation(const DriveFile &file);
+
+    // Background sync scheduling
+    void requestSync(bool userInitiated);
+    void setSyncInterval(int seconds);
+    void updateSyncStatus(const QString &text, const QString &tooltip = QString());
 
     AuthManager *m_auth;
     DriveApi *m_drive;
@@ -88,6 +99,11 @@ private:
     QCheckBox *m_includeAttachmentsCheck;
     QCheckBox *m_showAttachmentsCheck = nullptr;
     QTimer *m_searchTimer;
+    QTimer *m_syncTimer;
+    QLabel *m_syncStatusLabel = nullptr;
+    int m_syncIntervalSeconds = 60;
+    QDateTime m_lastSyncRequest;
+    bool m_initialListLoaded = false;
 
     QWidget *m_chatBar;
     QLineEdit *m_chatInput;

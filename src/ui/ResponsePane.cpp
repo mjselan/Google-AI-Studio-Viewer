@@ -141,7 +141,7 @@ ResponsePane::ResponsePane(QWidget *parent)
     m_layout = new QVBoxLayout(this);
     m_layout->setContentsMargins(0, 0, 0, 0);
 
-    auto *header = new QLabel("AI Response", this);
+    auto *header = new QLabel("Prompt & Response", this);
     header->setStyleSheet("font-weight: bold; padding: 4px;");
     m_layout->addWidget(header);
     m_layout->addWidget(m_browser);
@@ -215,8 +215,21 @@ void ResponsePane::render()
     bool isDark = m_browser->palette().color(QPalette::Base).lightnessF() < 0.5;
     QString hrColor = isDark ? "#444444" : "#cccccc";
 
+    // Role colors: the user's prompt is blue, the model's reply is green.
+    QString promptBg = isDark ? "#18273a" : "#e8f1ff";
+    QString promptBorder = isDark ? "#4c8dff" : "#1a73e8";
+    QString promptLabel = isDark ? "#8ab4f8" : "#1256b8";
+    QString promptText = isDark ? "#dbe7ff" : "#123a6b";
+    QString aiDotColor = isDark ? "#34a853" : "#188038";
+    QString labelMuted = isDark ? "#9aa0a6" : "#5f6368";
+
     QString promptHtml = applySearchHighlight(markdownToHtml(m_currentPair.prompt.text));
-    QString headerHtml = "<h3>Prompt</h3><div style='padding:8px; margin:4px 0;'>" + promptHtml + "</div>";
+    QString headerHtml = QString(
+                             "<div style='background:%1; border-left:4px solid %2; padding:10px 14px; margin:4px 0 10px 0; color:%3;'>"
+                             "<div style='font-size:11px; font-weight:bold; letter-spacing:1px; color:%4; margin-bottom:6px;'>"
+                             "&#x1F464; YOUR PROMPT</div>"
+                             "%5</div>")
+                             .arg(promptBg, promptBorder, promptText, promptLabel, promptHtml);
 
     QTextCursor cursor(m_browser->document());
     cursor.movePosition(QTextCursor::End);
@@ -277,7 +290,11 @@ void ResponsePane::render()
 
     // Divider & Model Responses
     cursor.movePosition(QTextCursor::End);
-    cursor.insertHtml("<hr style='border:none; border-top:1px solid " + hrColor + "; margin:12px 0;'>");
+    cursor.insertHtml("<hr style='border:none; border-top:1px solid " + hrColor + "; margin:14px 0 6px 0;'>");
+    cursor.insertHtml(QString(
+                          "<div style='font-size:11px; font-weight:bold; letter-spacing:1px; color:%1; margin:0 0 4px 0;'>"
+                          "<span style='color:%2;'>&#x25CF;</span> AI RESPONSE</div>")
+                          .arg(labelMuted, aiDotColor));
 
     for (const auto &resp : m_currentPair.responses)
     {
@@ -392,7 +409,7 @@ void ResponsePane::appendModelResponse(const QString &text, bool isThought, bool
     {
         QString thoughtBg     = isDark ? "#252526" : "#f0f0f0";
         QString thoughtColor  = isDark ? "#d4d4d4" : "#333333";
-        QString thoughtBorder = isDark ? "#0078d4" : "#888888";
+        QString thoughtBorder = isDark ? "#9c8cd6" : "#7e57c2";
         QString labelColor    = isDark ? "#858585" : "#666666";
 
         html = QString("<div style='background:%1; color:%2; border-left:3px solid %3; border-radius:4px; padding:8px 12px; margin:6px 0;'>"
@@ -402,9 +419,12 @@ void ResponsePane::appendModelResponse(const QString &text, bool isThought, bool
     }
     else
     {
-        QString textColor = isDark ? "#e0e0e0" : "#1e1e1e";
-        html = QString("<div style='color:%1; padding:8px; margin:4px 0;'>%2</div>")
-                   .arg(textColor, processedText);
+        QString textColor = isDark ? "#d9f2e2" : "#143d27";
+        QString aiBg      = isDark ? "#16261b" : "#eaf8ef";
+        QString aiBorder  = isDark ? "#2e7d4f" : "#188038";
+        html = QString("<div style='background:%1; border-left:4px solid %2; color:%3; padding:10px 14px; margin:4px 0;'>"
+                       "%4</div>")
+                   .arg(aiBg, aiBorder, textColor, processedText);
     }
 
     m_browser->append(html);

@@ -28,7 +28,7 @@ QString Conversation::displayTitle() const
 
 QDateTime Conversation::lastMessageTime() const
 {
-    if (messages.isEmpty())
-        return QDateTime();
-    return messages.last().createTime;
+    if (!messages.isEmpty())
+        return messages.last().createTime;
+    return cachedLastMessageTime;
 }

@@ -20,12 +20,17 @@ bool ConversationModel::ingestConversation(const QString &fileId,
         return false;
     }
 
+    outConv = parseConversation(fileId, fileName, data);
+
     if (cache)
     {
-        cache->saveConversation(fileId, fileName, modTime, data);
+        // Persist parse metadata alongside the JSON so later startups can
+        // render the list without re-parsing the full document.
+        cache->saveConversation(fileId, fileName, modTime, data,
+                                outConv.model, static_cast<int>(outConv.messages.size()),
+                                outConv.lastMessageTime());
     }
 
-    outConv = parseConversation(fileId, fileName, data);
     return true;
 }
 

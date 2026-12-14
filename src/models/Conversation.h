@@ -23,6 +23,13 @@ struct Conversation
     // All chunks parsed as flat messages
     QList<Message> messages;
 
+    // Lightweight cache state: when metadataLoaded is true, model /
+    // cachedMessageCount / cachedLastMessageTime came from the SQLite
+    // metadata columns and messages/pairs are parsed lazily on first use.
+    bool metadataLoaded = false;
+    int cachedMessageCount = 0;
+    QDateTime cachedLastMessageTime;
+
     // Paired: each user message → subsequent model response(s)
     struct PromptResponsePair
     {
