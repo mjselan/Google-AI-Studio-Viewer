@@ -14,6 +14,12 @@ in sync with `CMakeLists.txt` on bump day.
 Prerequisites: MSVC 2022 x64, CMake + Ninja, Qt 6 kit, IFW 4.x
 (default locations are auto-detected; overrides below).
 
+All platforms read `QT_ROOT` from `qt-local.env` (copy
+`qt-local.env.example` and set it to your Qt version directory, e.g.
+`D:/Qt/6.11.1`, `/home/you/Qt/6.11.1`, or `/Users/you/Qt/6.11.1`). Without a
+config, the installer scripts use `%USERPROFILE%\Qt\<version>` on Windows and
+`$HOME/Qt/<version>` on Linux/macOS.
+
 ```cmd
 cd Installer\Windows
 call windeploy.bat
@@ -25,12 +31,12 @@ Output: `Installer\Windows\GoogleAIViewer-<version>-offline.exe`
 ### Useful overrides
 
 ```cmd
-set QT_DIR=C:\Qt\<QT_VERSION>\msvc2022_64
+set QT_DIR=D:\Qt\<QT_VERSION>\msvc2022_64
 set GOOGLEAIVIEWER_VERSION=1.0.0
 set GOOGLEAIVIEWER_SKIP_BUILD=1
 set GOOGLEAIVIEWER_EXE=C:\path\to\GoogleAIViewer.exe
 set VC_REDIST_ROOT=C:\path\to\VC\Redist\MSVC\14.44.35207
-set IFW_BIN=C:\Qt\Tools\QtInstallerFramework\4.11\bin
+set IFW_BIN=D:\Qt\Tools\QtInstallerFramework\4.11\bin
 ```
 
 `windeploy.bat` builds `build\windows-release` in Release, stages

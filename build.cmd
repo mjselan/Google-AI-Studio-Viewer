@@ -4,8 +4,8 @@ setlocal enabledelayedexpansion
 set "vcvars=C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
 set "cmakeGen=Ninja"
 set "ninja=C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe"
-rem --- Qt version pins: qt-versions.env is the single source of truth ---
-rem --- Explicit env values win over the file (one-off overrides keep working).
+rem --- Qt version pins: qt-versions.env; local path: qt-local.env ---
+rem --- Explicit env values win over the files (one-off overrides keep working).
 if defined QT_VERSION set "_QT_VER_ENV=!QT_VERSION!"
 if not defined QT_VERSION set "QT_VERSION=6.11.1"
 if exist "%~dp0qt-versions.env" (
@@ -16,7 +16,21 @@ if exist "%~dp0qt-versions.env" (
 )
 if defined _QT_VER_ENV set "QT_VERSION=!_QT_VER_ENV!"
 set "_QT_VER_ENV="
-set "qtPrefix=C:/Qt/!QT_VERSION!/msvc2022_64"
+call "%~dp0qt-config.cmd"
+if defined QT_DIR (
+    set "qtPrefix=!QT_DIR!"
+) else if defined QT_ROOT_DIR (
+    set "qtPrefix=!QT_ROOT_DIR!"
+) else if defined QTDIR (
+    set "qtPrefix=!QTDIR!"
+) else (
+    rem Qt Online Installer's default Windows location is %USERPROFILE%\Qt.
+    if defined USERPROFILE (
+        set "qtPrefix=!USERPROFILE!/Qt/!QT_VERSION!/msvc2022_64"
+    ) else (
+        set "qtPrefix=C:/Qt/!QT_VERSION!/msvc2022_64"
+    )
+)
 set "buildDir=build"
 set "config=Debug"
 set "target="

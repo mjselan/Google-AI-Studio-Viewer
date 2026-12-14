@@ -8,7 +8,8 @@
 #
 # Env:
 #   IFW_BIN               Explicit path to binarycreator (file) or its dir.
-#   QT_DIR                Qt prefix; used to find a sibling Tools/QtInstallerFramework.
+#   QT_DIR                Qt prefix override; used to find a sibling Tools/QtInstallerFramework.
+#                         Normally read from QT_ROOT in qt-local.env.
 #   GOOGLEAIVIEWER_VERSION  Overrides the version parsed from CMakeLists.txt.
 #   DMG_VOLUME_NAME       Volume name for the DMG (default: "Google AI Studio Viewer").
 #   DMG_WINDOW_SIZE       Window size for the DMG (default: "600 400").
@@ -19,6 +20,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# Load QT_ROOT from qt-local.env when no environment override is present.
+. "$REPO_ROOT/qt-config.sh"
 COMPONENT_ID="com.googleaiviewer.app"
 APP_NAME="GoogleAIViewer"
 DATA_DIR="$SCRIPT_DIR/packages/$COMPONENT_ID/data"

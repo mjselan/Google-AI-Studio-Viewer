@@ -11,7 +11,8 @@
 #                                [--universal] [--codesign IDENTITY]
 #
 # Env:
-#   QT_DIR                      Qt 6 prefix (e.g. $HOME/Qt/6.11.1/macos).
+#   QT_DIR                      Qt 6 prefix override (e.g. $HOME/Qt/6.11.1/macos).
+#                               Normally read from QT_ROOT in qt-local.env.
 #   GOOGLEAIVIEWER_VERSION      Overrides the version parsed from CMakeLists.txt.
 #   GOOGLEAIVIEWER_SKIP_BUILD=1 Reuse the existing build instead of rebuilding.
 #   CODESIGN_IDENTITY           Ad-hoc signing identity (default: "-").
@@ -22,6 +23,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# Load QT_ROOT from qt-local.env when no environment override is present.
+. "$REPO_ROOT/qt-config.sh"
 COMPONENT_ID="com.googleaiviewer.app"
 APP_NAME="GoogleAIViewer"
 DATA_DIR="$SCRIPT_DIR/packages/$COMPONENT_ID/data"
@@ -44,7 +47,7 @@ while [ $# -gt 0 ]; do
 done
 
 # --- Resolve Qt ---
-QT_DIR="${QT_DIR_ARG:-${QT_DIR:-}}"
+QT_DIR="${QT_DIR_ARG:-${QT_DIR:-${QT_ROOT_DIR:-${QTDIR:-}}}}"
 if [ -z "$QT_DIR" ]; then
     # Qt version pins: qt-versions.env is the single source of truth.
     _QT_VERSION_ENV="${QT_VERSION:-}"

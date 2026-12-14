@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$SCRIPT_DIR/qt-config.sh"
+
 BUILD_DIR="build"
 CONFIG="${1:-Debug}"
-QT_PREFIX="${QT_DIR:-}"
+QT_PREFIX="${QT_DIR:-${QT_ROOT_DIR:-${QTDIR:-}}}"
 
-# Auto-detect Qt if QT_DIR not set
+# Auto-detect Qt only if qt-local.env and the environment did not provide one
 if [ -z "$QT_PREFIX" ]; then
     if [ -d "$HOME/Qt/6.11.1/macos" ]; then
         QT_PREFIX="$HOME/Qt/6.11.1/macos"

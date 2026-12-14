@@ -70,6 +70,9 @@ tasklist.txt
 codereview.txt
 installer.md
 
+# Local Qt installation (per-machine path)
+qt-local.env
+
 # Installers (staged payloads + built outputs, per platform)
 Installer/*/packages/*/data/
 Installer/Windows/*.exe
